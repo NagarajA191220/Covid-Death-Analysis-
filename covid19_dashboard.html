@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>COVID-19 Global Deaths Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #080c10;
+    --bg2: #0d1318;
+    --bg3: #111820;
+    --border: #1e2d3d;
+    --border2: #243344;
+    --text: #c8d8e8;
+    --text-dim: #5a7a90;
+    --text-muted: #2e4a5e;
+    --accent: #00d4ff;
+    --accent2: #ff4d6d;
+    --accent3: #ffd166;
+    --accent4: #06d6a0;
+    --accent5: #a78bfa;
+    --glow: rgba(0,212,255,0.12);
+    --glow2: rgba(255,77,109,0.12);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* LOADING */
+  #loader {
+    position: fixed; inset: 0; z-index: 9999;
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 28px;
+  }
+  .loader-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px; font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  .loader-sub { color: var(--text-dim); font-size: 12px; letter-spacing: 0.05em; }
+  .loader-bar-wrap {
+    width: 320px; height: 3px;
+    background: var(--border);
+    border-radius: 2px; overflow: hidden;
+  }
+  .loader-bar {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent5));
+    border-radius: 2px;
+    transition: width 0.3s ease;
+    box-shadow: 0 0 12px var(--accent);
+  }
+  .loader-progress { color: var(--accent); font-size: 11px; letter-spacing: 0.1em; }
+  .pulse-ring {
+    width: 60px; height: 60px;
+    border: 2px solid var(--border2);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* HEADER */
+  header {
+    padding: 28px 32px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: flex-end; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px;
+    background: linear-gradient(180deg, rgba(0,212,255,0.04) 0%, transparent 100%);
+  }
+  .header-left { display: flex; flex-direction: column; gap: 4px; }
+  .header-eyebrow {
+    font-size: 10px; letter-spacing: 0.18em;
+    color: var(--accent); text-transform: uppercase;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .header-eyebrow::before {
+    content: ''; display: block; width: 20px; height: 1px;
+    background: var(--accent);
+  }
+  .header-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 28px; font-weight: 800;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+  }
+  .header-title span { color: var(--accent2); }
+  .header-meta {
+    font-size: 11px; color: var(--text-dim);
+    letter-spacing: 0.04em;
+    margin-top: 4px;
+  }
+  .data-badge {
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    padding: 6px 14px; border-radius: 4px;
+    font-size: 11px; color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+  .data-badge strong { color: var(--accent); }
+
+  /* MAIN LAYOUT */
+  main { padding: 28px 32px; display: flex; flex-direction: column; gap: 28px; }
+
+  /* KPI CARDS */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+  }
+  .kpi-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 22px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .kpi-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  }
+  .kpi-card.c1::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .kpi-card.c2::before { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); }
+  .kpi-card.c3::before { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); }
+  .kpi-card.c4::before { background: var(--accent4); box-shadow: 0 0 8px var(--accent4); }
+  .kpi-card:hover { border-color: var(--border2); }
+  .kpi-label {
+    font-size: 10px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--text-dim);
+    margin-bottom: 10px;
+  }
+  .kpi-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 32px; font-weight: 800;
+    line-height: 1; letter-spacing: -0.02em;
+  }
+  .kpi-card.c1 .kpi-value { color: var(--accent); }
+  .kpi-card.c2 .kpi-value { color: var(--accent2); }
+  .kpi-card.c3 .kpi-value { color: var(--accent3); }
+  .kpi-card.c4 .kpi-value { color: var(--accent4); }
+  .kpi-sub {
+    font-size: 11px; color: var(--text-dim);
+    margin-top: 6px; line-height: 1.5;
+  }
+  .kpi-corner {
+    position: absolute; bottom: 14px; right: 16px;
+    font-size: 28px; opacity: 0.06;
+  }
+
+  /* SECTION LABEL */
+  .section-label {
+    font-size: 10px; letter-spacing: 0.18em;
+    text-transform: uppercase; color: var(--text-muted);
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 18px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .section-label::after {
+    content: ''; flex: 1; height: 1px;
+    background: linear-gradient(90deg, var(--border), transparent);
+  }
+
+  /* FILTER PANEL */
+  .filter-panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+  }
+  .filter-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 20px; align-items: end;
+    flex-wrap: wrap;
+  }
+  .filter-group { display: flex; flex-direction: column; gap: 8px; }
+  .filter-label {
+    font-size: 10px; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--text-dim);
+  }
+  .filter-select {
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    padding: 8px 12px;
+    outline: none;
+    transition: border-color 0.2s;
+    height: 120px;
+    width: 100%;
+  }
+  .filter-select:focus { border-color: var(--accent); }
+  .filter-select option { background: var(--bg3); }
+  .date-range-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .date-inputs { display: flex; gap: 10px; }
+  .date-input {
+    flex: 1;
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    padding: 8px 12px;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+  .date-input:focus { border-color: var(--accent); }
+  .date-input::-webkit-calendar-picker-indicator {
+    filter: invert(0.5) sepia(1) hue-rotate(160deg);
+    cursor: pointer;
+  }
+  .btn {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 10px 22px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+    height: fit-content;
+  }
+  .btn:hover {
+    background: var(--glow);
+    box-shadow: 0 0 16px var(--glow);
+  }
+  .btn-reset {
+    border-color: var(--text-muted);
+    color: var(--text-dim);
+  }
+  .btn-reset:hover {
+    border-color: var(--text-dim);
+    background: rgba(255,255,255,0.03);
+    box-shadow: none;
+  }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .region-toggle { display: flex; gap: 0; }
+  .toggle-btn {
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    color: var(--text-dim);
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    padding: 8px 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .toggle-btn:first-child { border-radius: 4px 0 0 4px; }
+  .toggle-btn:last-child { border-radius: 0 4px 4px 0; border-left: none; }
+  .toggle-btn.active {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
+
+  /* CHART CARDS */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .chart-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 22px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .chart-card.full-width { grid-column: 1 / -1; }
+  .chart-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 14px; font-weight: 700;
+    letter-spacing: 0.01em;
+    margin-bottom: 4px;
+    color: var(--text);
+  }
+  .chart-subtitle {
+    font-size: 11px; color: var(--text-dim);
+    margin-bottom: 18px;
+  }
+  .chart-wrap { position: relative; }
+  canvas { width: 100% !important; }
+
+  /* WAVE COMPARE */
+  .wave-controls {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+  }
+  .wave-tag {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    padding: 4px 10px;
+    font-size: 11px; color: var(--text-dim);
+    cursor: pointer;
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .wave-tag.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,212,255,0.07);
+  }
+  .wave-tag .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: currentColor; flex-shrink: 0;
+  }
+
+  /* HEATMAP */
+  .heatmap-wrap { overflow-x: auto; }
+  .heatmap-table {
+    width: 100%; border-collapse: collapse;
+    font-size: 11px;
+  }
+  .heatmap-table th {
+    color: var(--text-dim); font-weight: 500;
+    letter-spacing: 0.06em;
+    padding: 4px 8px; text-align: right;
+    border-bottom: 1px solid var(--border);
+  }
+  .heatmap-table th:first-child { text-align: left; }
+  .heatmap-table td {
+    padding: 4px 8px; text-align: right;
+    border-bottom: 1px solid rgba(30,45,61,0.5);
+    transition: background 0.15s;
+  }
+  .heatmap-table td:first-child {
+    text-align: left; color: var(--text-dim);
+    font-size: 10px; letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  .heatmap-table tr:hover td { background: rgba(255,255,255,0.02); }
+  .hm-cell {
+    display: inline-block;
+    padding: 2px 8px; border-radius: 2px;
+    font-size: 11px; font-weight: 500;
+    min-width: 52px; text-align: center;
+  }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg2); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+  /* FOOTER */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px;
+    font-size: 10px; color: var(--text-muted);
+    letter-spacing: 0.06em;
+  }
+
+  @media (max-width: 900px) {
+    .charts-grid { grid-template-columns: 1fr; }
+    .filter-grid { grid-template-columns: 1fr; }
+    header { flex-direction: column; align-items: flex-start; }
+    main { padding: 20px 16px; }
+    header { padding: 20px 16px; }
+    footer { padding: 14px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- LOADER -->
+<div id="loader">
+  <div class="pulse-ring"></div>
+  <div>
+    <div class="loader-title">COVID-19 Analytics</div>
+    <div class="loader-sub" style="text-align:center;margin-top:4px;">Parsing dataset — please wait</div>
+  </div>
+  <div class="loader-bar-wrap"><div class="loader-bar" id="loaderBar"></div></div>
+  <div class="loader-progress" id="loaderPct">0%</div>
+</div>
+
+<!-- DASHBOARD (hidden until loaded) -->
+<div id="dashboard" style="display:none;">
+
+<header>
+  <div class="header-left">
+    <div class="header-eyebrow">Epidemiological Intelligence</div>
+    <div class="header-title">Global COVID-19 <span>Death Surveillance</span></div>
+    <div class="header-meta">Daily new confirmed deaths per million people · Jan 2020 – Feb 2026</div>
+  </div>
+  <div class="data-badge">
+    <strong id="badgeRows">—</strong> data points ·
+    <strong id="badgeCountries">—</strong> entities ·
+    <strong id="badgeDates">—</strong> date range
+  </div>
+</header>
+
+<main>
+  <!-- KPIs -->
+  <div>
+    <div class="section-label">Key Performance Indicators</div>
+    <div class="kpi-grid">
+      <div class="kpi-card c1">
+        <div class="kpi-label">Countries Tracked</div>
+        <div class="kpi-value" id="kpiCountries">—</div>
+        <div class="kpi-sub">Entities with death data</div>
+        <div class="kpi-corner">🌐</div>
+      </div>
+      <div class="kpi-card c2">
+        <div class="kpi-label">Peak Single-Day Rate</div>
+        <div class="kpi-value" id="kpiPeak">—</div>
+        <div class="kpi-sub" id="kpiPeakSub">deaths per million</div>
+        <div class="kpi-corner">📈</div>
+      </div>
+      <div class="kpi-card c3">
+        <div class="kpi-label">Global Avg Death Rate</div>
+        <div class="kpi-value" id="kpiAvg">—</div>
+        <div class="kpi-sub">Mean daily rate per million (non-zero)</div>
+        <div class="kpi-corner">📊</div>
+      </div>
+      <div class="kpi-card c4">
+        <div class="kpi-label">Date Range</div>
+        <div class="kpi-value" id="kpiRange" style="font-size:18px;padding-top:6px;">—</div>
+        <div class="kpi-sub" id="kpiRangeSub">Full dataset span</div>
+        <div class="kpi-corner">📅</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FILTERS -->
+  <div class="filter-panel">
+    <div class="section-label">Filters & Controls</div>
+    <div class="filter-grid">
+      <div class="filter-group">
+        <div class="filter-label">Country / Region</div>
+        <select id="countrySelect" class="filter-select" multiple size="5"></select>
+      </div>
+      <div class="filter-group">
+        <div class="filter-label">Date Range</div>
+        <div class="date-range-wrap">
+          <div class="date-inputs">
+            <input type="date" id="dateFrom" class="date-input" />
+            <input type="date" id="dateTo" class="date-input" />
+          </div>
+          <div class="filter-label" style="margin-top:8px;">Group by</div>
+          <div class="region-toggle">
+            <button class="toggle-btn active" id="toggleIndividual" onclick="setGroupMode('individual')">Individual Countries</button>
+            <button class="toggle-btn" id="toggleContinent" onclick="setGroupMode('continent')">By Continent</button>
+          </div>
+        </div>
+      </div>
+      <div class="filter-group" style="justify-content: flex-end;">
+        <div class="filter-label">Actions</div>
+        <div class="btn-row">
+          <button class="btn" onclick="applyFilters()">Apply Filters</button>
+          <button class="btn btn-reset" onclick="resetFilters()">Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHARTS ROW 1 -->
+  <div class="charts-grid">
+    <div class="chart-card full-width">
+      <div class="chart-title">Global Average Daily Deaths</div>
+      <div class="chart-subtitle">7-day rolling average · deaths per million · all tracked countries</div>
+      <div class="chart-wrap"><canvas id="chartGlobal" height="90"></canvas></div>
+    </div>
+  </div>
+
+  <!-- CHARTS ROW 2 -->
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-title">Top 10 Countries — Peak Death Rate</div>
+      <div class="chart-subtitle">Highest single-day deaths per million recorded</div>
+      <div class="chart-wrap"><canvas id="chartPeakBar" height="180"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Top 10 Countries — Cumulative Deaths</div>
+      <div class="chart-subtitle">Sum of daily deaths per million across full period</div>
+      <div class="chart-wrap"><canvas id="chartCumBar" height="180"></canvas></div>
+    </div>
+  </div>
+
+  <!-- WAVE COMPARISON -->
+  <div class="chart-card">
+    <div class="chart-title">Wave Comparison — Selectable Countries</div>
+    <div class="chart-subtitle">7-day rolling average overlay · click to toggle countries</div>
+    <div class="wave-controls" id="waveControls"></div>
+    <div class="chart-wrap"><canvas id="chartWave" height="80"></canvas></div>
+  </div>
+
+  <!-- YEARLY HEATMAP -->
+  <div class="chart-card">
+    <div class="chart-title">Yearly Breakdown by Region</div>
+    <div class="chart-subtitle">Average deaths per million per year — continental aggregates</div>
+    <div class="heatmap-wrap" id="heatmapWrap"></div>
+  </div>
+
+</main>
+
+<footer>
+  <span>COVID-19 Deaths per Million · OWID Dataset · Jan 2020–Feb 2026</span>
+  <span>249 countries/regions · ~549,000 data points</span>
+</footer>
+
+</div><!-- end #dashboard -->
+
+<script>
+// ─── DATA ──────────────────────────────────────────────────────────────────
+let rawData = [];
+let allCountries = [];
+let minDate = '', maxDate = '';
+let groupMode = 'individual';
+let charts = {};
+
+// ─── CONTINENT MAP ─────────────────────────────────────────────────────────
+const CONTINENT_MAP = {
+  AFG:'Asia',ALB:'Europe',DZA:'Africa',AND:'Europe',AGO:'Africa',
+  ATG:'Americas',ARG:'Americas',ARM:'Asia',AUS:'Oceania',AUT:'Europe',
+  AZE:'Asia',BHS:'Americas',BHR:'Asia',BGD:'Asia',BRB:'Americas',
+  BLR:'Europe',BEL:'Europe',BLZ:'Americas',BEN:'Africa',BTN:'Asia',
+  BOL:'Americas',BIH:'Europe',BWA:'Africa',BRA:'Americas',BRN:'Asia',
+  BGR:'Europe',BFA:'Africa',BDI:'Africa',CPV:'Africa',KHM:'Asia',
+  CMR:'Africa',CAN:'Americas',CAF:'Africa',TCD:'Africa',CHL:'Americas',
+  CHN:'Asia',COL:'Americas',COM:'Africa',COD:'Africa',COG:'Africa',
+  CRI:'Americas',CIV:'Africa',HRV:'Europe',CUB:'Americas',CYP:'Europe',
+  CZE:'Europe',DNK:'Europe',DJI:'Africa',DOM:'Americas',ECU:'Americas',
+  EGY:'Africa',SLV:'Americas',GNQ:'Africa',ERI:'Africa',EST:'Europe',
+  SWZ:'Africa',ETH:'Africa',FJI:'Oceania',FIN:'Europe',FRA:'Europe',
+  GAB:'Africa',GMB:'Africa',GEO:'Asia',DEU:'Europe',GHA:'Africa',
+  GRC:'Europe',GTM:'Americas',GIN:'Africa',GNB:'Africa',GUY:'Americas',
+  HTI:'Americas',HND:'Americas',HUN:'Europe',ISL:'Europe',IND:'Asia',
+  IDN:'Asia',IRN:'Asia',IRQ:'Asia',IRL:'Europe',ISR:'Asia',ITA:'Europe',
+  JAM:'Americas',JPN:'Asia',JOR:'Asia',KAZ:'Asia',KEN:'Africa',
+  PRK:'Asia',KOR:'Asia',XKX:'Europe',KWT:'Asia',KGZ:'Asia',LAO:'Asia',
+  LVA:'Europe',LBN:'Asia',LSO:'Africa',LBR:'Africa',LBY:'Africa',
+  LIE:'Europe',LTU:'Europe',LUX:'Europe',MDG:'Africa',MWI:'Africa',
+  MYS:'Asia',MDV:'Asia',MLI:'Africa',MLT:'Europe',MRT:'Africa',
+  MUS:'Africa',MEX:'Americas',MDA:'Europe',MCO:'Europe',MNG:'Asia',
+  MNE:'Europe',MAR:'Africa',MOZ:'Africa',MMR:'Asia',NAM:'Africa',
+  NPL:'Asia',NLD:'Europe',NZL:'Oceania',NIC:'Americas',NER:'Africa',
+  NGA:'Africa',MKD:'Europe',NOR:'Europe',OMN:'Asia',PAK:'Asia',
+  PAN:'Americas',PNG:'Oceania',PRY:'Americas',PER:'Americas',PHL:'Asia',
+  POL:'Europe',PRT:'Europe',QAT:'Asia',ROU:'Europe',RUS:'Europe',
+  RWA:'Africa',KNA:'Americas',LCA:'Americas',VCT:'Americas',WSM:'Oceania',
+  STP:'Africa',SAU:'Asia',SEN:'Africa',SRB:'Europe',SLE:'Africa',
+  SGP:'Asia',SVK:'Europe',SVN:'Europe',SLB:'Oceania',SOM:'Africa',
+  ZAF:'Africa',SSD:'Africa',ESP:'Europe',LKA:'Asia',SDN:'Africa',
+  SUR:'Americas',SWE:'Europe',CHE:'Europe',SYR:'Asia',TWN:'Asia',
+  TJK:'Asia',TZA:'Africa',THA:'Asia',TLS:'Asia',TGO:'Africa',
+  TTO:'Americas',TUN:'Africa',TUR:'Asia',UGA:'Africa',UKR:'Europe',
+  ARE:'Asia',GBR:'Europe',USA:'Americas',URY:'Americas',UZB:'Asia',
+  VEN:'Americas',VNM:'Asia',YEM:'Asia',ZMB:'Africa',ZWE:'Africa',
+  BLM:'Americas',BES:'Americas',BMU:'Americas',VGB:'Americas',
+  CYM:'Americas',GRL:'Americas',GLP:'Americas',GUM:'Oceania',
+  MTQ:'Americas',MYT:'Africa',NCL:'Oceania',PYF:'Oceania',
+  PRI:'Americas',REU:'Africa',SHN:'Africa',SPM:'Americas',
+  TCA:'Americas',VIR:'Americas',WLF:'Oceania',
+};
+
+function getContinent(code) {
+  return CONTINENT_MAP[code] || 'Other';
+}
+
+// ─── LOAD FILE ─────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  fetch('daily-new-confirmed-covid-19-deaths-per-million-people.csv')
+    .then(r => r.ok ? r.blob() : null)
+    .then(blob => {
+      if (blob) {
+        parseCSV(blob);
+      } else {
+        // Try to load from any available path
+        setupFileInput();
+      }
+    })
+    .catch(() => setupFileInput());
+});
+
+function setupFileInput() {
+  document.getElementById('loader').innerHTML = `
+    <div style="text-align:center;max-width:420px;padding:0 20px;">
+      <div class="loader-title" style="margin-bottom:16px;">Load Dataset</div>
+      <div class="loader-sub" style="margin-bottom:24px;line-height:1.7;">
+        Please select the CSV file:<br>
+        <code style="color:var(--accent);font-size:11px;">daily-new-confirmed-covid-19-deaths-per-million-people.csv</code>
+      </div>
+      <label style="
+        display:inline-block;cursor:pointer;
+        border:1px solid var(--accent);color:var(--accent);
+        font-family:'DM Mono',monospace;font-size:12px;
+        letter-spacing:0.1em;text-transform:uppercase;
+        padding:12px 28px;border-radius:4px;
+        transition:all 0.2s;
+      " onmouseover="this.style.background='rgba(0,212,255,0.1)'" onmouseout="this.style.background='transparent'">
+        Choose File
+        <input type="file" accept=".csv" style="display:none;" onchange="handleFile(event)"/>
+      </label>
+    </div>`;
+}
+
+function handleFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('loader').innerHTML = `
+    <div class="pulse-ring"></div>
+    <div><div class="loader-title">Processing Dataset</div>
+    <div class="loader-sub" style="text-align:center;margin-top:4px;">Parsing ${(file.size/1e6).toFixed(1)} MB…</div></div>
+    <div class="loader-bar-wrap"><div class="loader-bar" id="loaderBar"></div></div>
+    <div class="loader-progress" id="loaderPct">0%</div>`;
+  parseCSV(file);
+}
+
+function parseCSV(file) {
+  let rowCount = 0;
+  const fileSize = file.size;
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    worker: false,
+    chunk: function(results, parser) {
+      rawData.push(...results.data);
+      rowCount += results.data.length;
+      const pct = Math.min(99, Math.round(rowCount / 5500));
+      const bar = document.getElementById('loaderBar');
+      const pctEl = document.getElementById('loaderPct');
+      if (bar) bar.style.width = pct + '%';
+      if (pctEl) pctEl.textContent = pct + '%';
+    },
+    complete: function() {
+      const bar = document.getElementById('loaderBar');
+      if (bar) bar.style.width = '100%';
+      const pctEl = document.getElementById('loaderPct');
+      if (pctEl) pctEl.textContent = '100%';
+      setTimeout(initDashboard, 400);
+    },
+    error: function(err) {
+      alert('Error parsing CSV: ' + err.message);
+    }
+  });
+}
+
+// ─── INIT ──────────────────────────────────────────────────────────────────
+function initDashboard() {
+  // Clean and index
+  rawData = rawData.filter(r => r.Entity && r.Day && r['New deaths (per 1M)'] !== '');
+  rawData.forEach(r => {
+    r._val = parseFloat(r['New deaths (per 1M)']) || 0;
+    r._day = r.Day.trim();
+  });
+
+  allCountries = [...new Set(rawData.map(r => r.Entity))].sort();
+  const days = rawData.map(r => r._day).filter(Boolean);
+  minDate = days.reduce((a,b) => a < b ? a : b);
+  maxDate = days.reduce((a,b) => a > b ? a : b);
+
+  // Badge
+  document.getElementById('badgeRows').textContent = rawData.length.toLocaleString();
+  document.getElementById('badgeCountries').textContent = allCountries.length;
+  document.getElementById('badgeDates').textContent = minDate.slice(0,7) + ' → ' + maxDate.slice(0,7);
+
+  // KPIs
+  buildKPIs();
+
+  // Populate country select
+  const sel = document.getElementById('countrySelect');
+  // Default selection: major countries
+  const defaults = ['United States','United Kingdom','Italy','Germany','France','Brazil','India','Russia','Japan','South Korea'];
+  allCountries.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c; opt.textContent = c;
+    if (defaults.includes(c)) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  // Date inputs
+  document.getElementById('dateFrom').value = minDate;
+  document.getElementById('dateTo').value = maxDate;
+  document.getElementById('dateFrom').min = minDate;
+  document.getElementById('dateFrom').max = maxDate;
+  document.getElementById('dateTo').min = minDate;
+  document.getElementById('dateTo').max = maxDate;
+
+  // Charts
+  buildAllCharts();
+
+  // Show
+  document.getElementById('loader').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+}
+
+// ─── KPIs ──────────────────────────────────────────────────────────────────
+function buildKPIs() {
+  document.getElementById('kpiCountries').textContent = allCountries.length;
+
+  let peak = 0, peakCountry = '', peakDate = '';
+  let sum = 0, cnt = 0;
+  rawData.forEach(r => {
+    if (r._val > peak) { peak = r._val; peakCountry = r.Entity; peakDate = r._day; }
+    if (r._val > 0) { sum += r._val; cnt++; }
+  });
+
+  document.getElementById('kpiPeak').textContent = peak.toFixed(2);
+  document.getElementById('kpiPeakSub').textContent = peakCountry + ' · ' + peakDate;
+  document.getElementById('kpiAvg').textContent = cnt ? (sum/cnt).toFixed(3) : '—';
+  document.getElementById('kpiRange').textContent = minDate.slice(0,7) + ' – ' + maxDate.slice(0,7);
+  document.getElementById('kpiRangeSub').textContent = 'From ' + minDate + ' to ' + maxDate;
+}
+
+// ─── CHART HELPERS ─────────────────────────────────────────────────────────
+Chart.defaults.color = '#5a7a90';
+Chart.defaults.borderColor = '#1e2d3d';
+Chart.defaults.font.family = "'DM Mono', monospace";
+Chart.defaults.font.size = 11;
+
+function rollingAvg(arr, n=7) {
+  return arr.map((v, i) => {
+    const slice = arr.slice(Math.max(0, i-n+1), i+1);
+    return slice.reduce((a,b) => a+b, 0) / slice.length;
+  });
+}
+
+function destroyChart(id) {
+  if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+}
+
+// ─── GLOBAL TREND ──────────────────────────────────────────────────────────
+function buildGlobalChart(fromDate, toDate) {
+  destroyChart('global');
+  // Group by day, average across countries
+  const byDay = {};
+  const cntByDay = {};
+  rawData.forEach(r => {
+    if (r._day < fromDate || r._day > toDate) return;
+    if (!byDay[r._day]) { byDay[r._day] = 0; cntByDay[r._day] = 0; }
+    if (r._val >= 0) { byDay[r._day] += r._val; cntByDay[r._day]++; }
+  });
+  const sortedDays = Object.keys(byDay).sort();
+  const vals = sortedDays.map(d => cntByDay[d] ? byDay[d]/cntByDay[d] : 0);
+  const rolled = rollingAvg(vals, 7);
+
+  // Thin to ~500 points for perf
+  const step = Math.max(1, Math.floor(sortedDays.length / 500));
+  const labels = sortedDays.filter((_,i) => i % step === 0);
+  const data = rolled.filter((_,i) => i % step === 0);
+
+  const ctx = document.getElementById('chartGlobal').getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 300);
+  grad.addColorStop(0, 'rgba(0,212,255,0.25)');
+  grad.addColorStop(1, 'rgba(0,212,255,0)');
+
+  charts.global = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Avg deaths/M (7d rolling)',
+        data,
+        borderColor: '#00d4ff',
+        backgroundColor: grad,
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.3,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          mode: 'index', intersect: false,
+          callbacks: { label: ctx => ' ' + ctx.parsed.y.toFixed(4) + ' deaths/M' }
+        }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(30,45,61,0.6)' }, ticks: { maxTicksLimit: 12 } },
+        y: { grid: { color: 'rgba(30,45,61,0.6)' }, beginAtZero: true,
+             ticks: { callback: v => v.toFixed(3) } }
+      }
+    }
+  });
+}
+
+// ─── TOP 10 PEAK BAR ───────────────────────────────────────────────────────
+function buildPeakBar(fromDate, toDate) {
+  destroyChart('peakBar');
+  const peakByCountry = {};
+  rawData.forEach(r => {
+    if (r._day < fromDate || r._day > toDate) return;
+    if (!CONTINENT_MAP[r.Code] && r.Code && r.Code.length === 3) return; // skip aggregates
+    if (r.Code && r.Code.length > 3) return;
+    if (!peakByCountry[r.Entity] || r._val > peakByCountry[r.Entity]) {
+      peakByCountry[r.Entity] = r._val;
+    }
+  });
+  const sorted = Object.entries(peakByCountry)
+    .filter(([,v]) => v > 0)
+    .sort((a,b) => b[1]-a[1]).slice(0,10);
+
+  const colors = ['#ff4d6d','#ff6b6b','#ff8c42','#ffd166','#06d6a0',
+                  '#00d4ff','#a78bfa','#f472b6','#34d399','#60a5fa'];
+
+  const ctx = document.getElementById('chartPeakBar').getContext('2d');
+  charts.peakBar = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: sorted.map(([c]) => c),
+      datasets: [{
+        data: sorted.map(([,v]) => +v.toFixed(3)),
+        backgroundColor: colors,
+        borderRadius: 3,
+        borderSkipped: false,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: c => ' ' + c.parsed.x.toFixed(3) + ' deaths/M' } }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(30,45,61,0.6)' }, beginAtZero: true },
+        y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// ─── TOP 10 CUMULATIVE BAR ─────────────────────────────────────────────────
+function buildCumBar(fromDate, toDate) {
+  destroyChart('cumBar');
+  const cumByCountry = {};
+  rawData.forEach(r => {
+    if (r._day < fromDate || r._day > toDate) return;
+    if (r.Code && r.Code.length > 3) return;
+    if (!cumByCountry[r.Entity]) cumByCountry[r.Entity] = 0;
+    cumByCountry[r.Entity] += r._val;
+  });
+  const sorted = Object.entries(cumByCountry)
+    .filter(([,v]) => v > 0)
+    .sort((a,b) => b[1]-a[1]).slice(0,10);
+
+  const colors = ['#ff4d6d','#ff6b6b','#ff8c42','#ffd166','#06d6a0',
+                  '#00d4ff','#a78bfa','#f472b6','#34d399','#60a5fa'];
+
+  const ctx = document.getElementById('chartCumBar').getContext('2d');
+  charts.cumBar = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: sorted.map(([c]) => c),
+      datasets: [{
+        data: sorted.map(([,v]) => +v.toFixed(1)),
+        backgroundColor: colors,
+        borderRadius: 3,
+        borderSkipped: false,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: c => ' ' + c.parsed.x.toFixed(1) + ' cumulative deaths/M' } }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(30,45,61,0.6)' }, beginAtZero: true },
+        y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// ─── WAVE COMPARISON ───────────────────────────────────────────────────────
+const WAVE_COLORS = ['#00d4ff','#ff4d6d','#ffd166','#06d6a0','#a78bfa',
+                     '#f472b6','#fb923c','#34d399','#60a5fa','#e879f9'];
+const DEFAULT_WAVE = ['United States','United Kingdom','Italy','India','Brazil','Japan'];
+let activeWave = [...DEFAULT_WAVE];
+
+function buildWaveControls() {
+  const container = document.getElementById('waveControls');
+  container.innerHTML = '';
+  DEFAULT_WAVE.forEach((c, i) => {
+    const tag = document.createElement('div');
+    tag.className = 'wave-tag' + (activeWave.includes(c) ? ' active' : '');
+    tag.style.setProperty('--c', WAVE_COLORS[i]);
+    tag.innerHTML = `<span class="dot" style="background:${WAVE_COLORS[i]}"></span>${c}`;
+    if (activeWave.includes(c)) tag.style.borderColor = WAVE_COLORS[i];
+    tag.onclick = () => {
+      if (activeWave.includes(c)) activeWave = activeWave.filter(x => x !== c);
+      else activeWave.push(c);
+      buildWaveControls();
+      const from = document.getElementById('dateFrom').value || minDate;
+      const to = document.getElementById('dateTo').value || maxDate;
+      buildWaveChart(from, to);
+    };
+    container.appendChild(tag);
+  });
+}
+
+function buildWaveChart(fromDate, toDate) {
+  destroyChart('wave');
+  if (!activeWave.length) return;
+
+  // Build per-country daily series
+  const byCountry = {};
+  activeWave.forEach(c => { byCountry[c] = {}; });
+  rawData.forEach(r => {
+    if (!byCountry[r.Entity]) return;
+    if (r._day < fromDate || r._day > toDate) return;
+    byCountry[r.Entity][r._day] = r._val;
+  });
+
+  const allDays = [...new Set(rawData
+    .filter(r => r._day >= fromDate && r._day <= toDate)
+    .map(r => r._day))].sort();
+
+  const step = Math.max(1, Math.floor(allDays.length / 400));
+  const labels = allDays.filter((_,i) => i % step === 0);
+
+  const datasets = activeWave.map((country, idx) => {
+    const vals = allDays.map(d => byCountry[country][d] ?? 0);
+    const rolled = rollingAvg(vals, 7).filter((_,i) => i % step === 0);
+    return {
+      label: country,
+      data: rolled,
+      borderColor: WAVE_COLORS[idx % WAVE_COLORS.length],
+      backgroundColor: 'transparent',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.3,
+    };
+  });
+
+  const ctx = document.getElementById('chartWave').getContext('2d');
+  charts.wave = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: true, position: 'top',
+          labels: { boxWidth: 12, padding: 16, font: { size: 10 } }
+        },
+        tooltip: { callbacks: { label: c => ' ' + c.dataset.label + ': ' + c.parsed.y.toFixed(4) } }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(30,45,61,0.6)' }, ticks: { maxTicksLimit: 10 } },
+        y: { grid: { color: 'rgba(30,45,61,0.6)' }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ─── HEATMAP ───────────────────────────────────────────────────────────────
+function buildHeatmap(fromDate, toDate) {
+  // continents × years
+  const regions = ['Europe','Americas','Asia','Africa','Oceania','Other'];
+  const yearsSet = new Set();
+  rawData.forEach(r => { if (r._day) yearsSet.add(r._day.slice(0,4)); });
+  const years = [...yearsSet].sort();
+
+  // aggregate
+  const agg = {}; // agg[region][year] = {sum, cnt}
+  regions.forEach(r => { agg[r] = {}; years.forEach(y => agg[r][y] = {sum:0, cnt:0}); });
+
+  rawData.forEach(r => {
+    if (r._day < fromDate || r._day > toDate) return;
+    if (r.Code && r.Code.length > 3) return;
+    const cont = getContinent(r.Code || '');
+    const yr = r._day.slice(0,4);
+    if (!agg[cont] || !agg[cont][yr]) return;
+    if (r._val > 0) { agg[cont][yr].sum += r._val; agg[cont][yr].cnt++; }
+  });
+
+  // Find max for color scaling
+  let globalMax = 0;
+  regions.forEach(reg => {
+    years.forEach(yr => {
+      const {sum, cnt} = agg[reg][yr];
+      if (cnt > 0) globalMax = Math.max(globalMax, sum/cnt);
+    });
+  });
+
+  function heatColor(val) {
+    if (!val) return 'rgba(30,45,61,0.3)';
+    const t = Math.min(1, val / (globalMax * 0.6));
+    if (t < 0.2) return `rgba(6,214,160,${0.2+t*2})`;
+    if (t < 0.5) return `rgba(255,209,102,${0.4+t})`;
+    return `rgba(255,77,109,${0.5+t*0.5})`;
+  }
+  function textColor(val) {
+    const t = val / (globalMax * 0.6 || 1);
+    return t > 0.15 ? '#080c10' : '#5a7a90';
+  }
+
+  let html = `<table class="heatmap-table"><thead><tr>
+    <th>Region</th>${years.map(y => `<th>${y}</th>`).join('')}
+    </tr></thead><tbody>`;
+
+  regions.forEach(reg => {
+    html += `<tr><td>${reg}</td>`;
+    years.forEach(yr => {
+      const {sum, cnt} = agg[reg][yr];
+      const val = cnt ? sum/cnt : 0;
+      const bg = heatColor(val);
+      const fg = textColor(val);
+      html += `<td><span class="hm-cell" style="background:${bg};color:${val?fg:'#2e4a5e'};">${val ? val.toFixed(2) : '—'}</span></td>`;
+    });
+    html += `</tr>`;
+  });
+
+  html += `</tbody></table>`;
+  document.getElementById('heatmapWrap').innerHTML = html;
+}
+
+// ─── BUILD ALL ─────────────────────────────────────────────────────────────
+function buildAllCharts(fromDate, toDate) {
+  fromDate = fromDate || minDate;
+  toDate = toDate || maxDate;
+  buildGlobalChart(fromDate, toDate);
+  buildPeakBar(fromDate, toDate);
+  buildCumBar(fromDate, toDate);
+  buildWaveControls();
+  buildWaveChart(fromDate, toDate);
+  buildHeatmap(fromDate, toDate);
+}
+
+// ─── FILTERS ───────────────────────────────────────────────────────────────
+function setGroupMode(mode) {
+  groupMode = mode;
+  document.getElementById('toggleIndividual').classList.toggle('active', mode === 'individual');
+  document.getElementById('toggleContinent').classList.toggle('active', mode === 'continent');
+}
+
+function applyFilters() {
+  const from = document.getElementById('dateFrom').value || minDate;
+  const to = document.getElementById('dateTo').value || maxDate;
+  const sel = document.getElementById('countrySelect');
+  const selected = [...sel.selectedOptions].map(o => o.value);
+
+  // Filter activeWave to selected (if any selected)
+  if (selected.length > 0) {
+    activeWave = DEFAULT_WAVE.filter(c => selected.includes(c));
+    if (activeWave.length === 0) activeWave = selected.slice(0, 6);
+  } else {
+    activeWave = [...DEFAULT_WAVE];
+  }
+
+  buildAllCharts(from, to);
+}
+
+function resetFilters() {
+  document.getElementById('dateFrom').value = minDate;
+  document.getElementById('dateTo').value = maxDate;
+  const sel = document.getElementById('countrySelect');
+  const defaults = ['United States','United Kingdom','Italy','Germany','France','Brazil','India','Russia','Japan','South Korea'];
+  [...sel.options].forEach(o => o.selected = defaults.includes(o.value));
+  activeWave = [...DEFAULT_WAVE];
+  setGroupMode('individual');
+  buildAllCharts(minDate, maxDate);
+}
+</script>
+</body>
+</html>
